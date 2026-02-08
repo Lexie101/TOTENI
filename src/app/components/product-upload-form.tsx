@@ -1,26 +1,47 @@
-import { useState } from 'react';
+import React, { useState, FormEvent } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+
+type FormState = {
+  name: string;
+  description: string;
+  price: string;
+  imageUrl: string;
+};
 
 export function ProductUploadForm() {
   const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<FormState>({
     name: '',
     description: '',
     price: '',
     imageUrl: '',
   });
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
-      const { error } = await supabase.from('products').insert([formData]);
+      const priceNumber = parseFloat(formData.price);
+      if (isNaN(priceNumber)) {
+        alert('Please enter a valid price');
+        setLoading(false);
+        return;
+      }
+
+      const payload = {
+        name: formData.name,
+        description: formData.description,
+        price: priceNumber,
+        imageUrl: formData.imageUrl,
+      };
+
+      const { error } = await supabase.from('products').insert([payload]);
       if (error) throw error;
       alert('Product uploaded successfully!');
       setFormData({ name: '', description: '', price: '', imageUrl: '' });
     } catch (error) {
-      console.error('Error:', error);
+      console.error('Error uploading product:', error);
       alert('Failed to upload product');
     } finally {
       setLoading(false);

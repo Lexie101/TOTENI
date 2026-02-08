@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { supabase } from '../../lib/supabaseClient';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { toast } from 'sonner';
 
@@ -16,10 +16,8 @@ export function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const supabase = createClient(
-    `https://${projectId}.supabase.co`,
-    publicAnonKey
-  );
+  // use shared supabase client to avoid multiple GoTrueClient instances
+  // `supabase` already initialized in src/lib/supabaseClient.ts
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();

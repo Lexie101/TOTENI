@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Toaster } from 'sonner';
-import { createClient } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabaseClient';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { Navbar } from './components/navbar';
 import { Footer } from './components/footer';
-import { HomePage } from './components/home-page';
+import HomePage from './components/home-page';
 import { ShopPage } from './components/shop-page';
 import { ContactPage } from './components/contact-page';
 import { AdminLogin } from './components/admin-login';
@@ -27,10 +27,8 @@ export default function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
 
-  const supabase = createClient(
-    `https://${projectId}.supabase.co`,
-    publicAnonKey
-  );
+  // use shared supabase client to avoid multiple GoTrueClient instances
+  // `supabase` already initialized in src/lib/supabaseClient.ts
 
   useEffect(() => {
     checkExistingSession();
@@ -52,19 +50,25 @@ export default function App() {
 
   const fetchProducts = async () => {
     try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-0810158d/products`,
-        {
-          headers: {
-            Authorization: `Bearer ${publicAnonKey}`,
-          },
-        }
-      );
+      const { data: products, error } = await supabase
+        .from('products')
+        .select('*');
 
-      const data = await response.json();
-      if (response.ok) {
-        setProducts(data.products || []);
+      if (error) {
+        console.error('Error fetching products:', error);
+        return;
       }
+
+      // normalize snake_case -> camelCase for frontend
+      const normalized = (products || []).map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        price: p.price,
+        imageUrl: p.image_url ?? p.imageUrl ?? '',
+      }));
+
+      setProducts(normalized);
     } catch (error) {
       console.error('Error fetching products:', error);
     } finally {

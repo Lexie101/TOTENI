@@ -4,7 +4,8 @@ interface ProductCardProps {
     name: string;
     description: string;
     price: number;
-    imageUrl: string;
+    imageUrl?: string;
+    image_url?: string;
   };
 }
 
@@ -12,9 +13,9 @@ export function ProductCard({ product }: ProductCardProps) {
   return (
     <div className="group bg-white rounded-lg overflow-hidden shadow-md hover:shadow-lg transition-shadow duration-300">
       <div className="aspect-square overflow-hidden bg-gray-100">
-        {product.imageUrl ? (
+        {(product.imageUrl || product.image_url) ? (
           <img
-            src={product.imageUrl}
+            src={product.imageUrl || product.image_url}
             alt={product.name}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />

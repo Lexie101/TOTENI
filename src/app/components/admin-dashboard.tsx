@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
+import { supabase } from '../../lib/supabaseClient';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { LogOut, Plus, Edit2, Trash2, Upload } from 'lucide-react';
+import { ProductGrid } from './product-grid';
+import { EditProductModal } from './edit-product-modal';
 import { toast } from 'sonner';
 
 interface AdminDashboardProps {
@@ -28,6 +31,7 @@ export function AdminDashboard({ accessToken, onLogout }: AdminDashboardProps) {
     imageUrl: '',
   });
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [imagePreview, setImagePreview] = useState('');
 
   useEffect(() => {
     fetchProducts();
@@ -35,17 +39,23 @@ export function AdminDashboard({ accessToken, onLogout }: AdminDashboardProps) {
 
   const fetchProducts = async () => {
     try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-0810158d/products`,
-        {
-          headers: {
-            Authorization: `Bearer ${publicAnonKey}`,
-          },
-        }
-      );
+      const { data: products, error } = await supabase.from('products').select('*');
 
-      const data = await response.json();
-      setProducts(data.products || []);
+      if (error) {
+        console.error('Error fetching products:', error);
+        toast.error('Failed to load products');
+        return;
+      }
+
+      const normalized = (products || []).map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        price: p.price,
+        imageUrl: p.image_url ?? p.imageUrl ?? '',
+      }));
+
+      setProducts(normalized);
     } catch (error) {
       console.error('Error fetching products:', error);
       toast.error('Failed to load products');
@@ -71,30 +81,29 @@ export function AdminDashboard({ accessToken, onLogout }: AdminDashboardProps) {
     }
 
     setUploadingImage(true);
-    const formDataUpload = new FormData();
-    formDataUpload.append('file', file);
 
     try {
       console.log('Uploading image...', file.name, file.type, file.size);
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-0810158d/upload-image`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: formDataUpload,
-        }
-      );
+      
+      const { data: uploadData, error: uploadError } = await supabase.storage
+        .from('product-images')
+        .upload(`products/${file.name}`, file);
 
-      const data = await response.json();
-      console.log('Upload response:', data);
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Upload failed');
+      if (uploadError) {
+        console.error('Upload error:', uploadError.message || uploadError);
+        throw new Error(uploadError.message || 'Upload failed');
       }
 
-      setFormData({ ...formData, imageUrl: data.imageUrl });
+      console.log('Upload successful:', uploadData);
+
+      // Get the public URL for display (bucket must be public)
+      const { data: publicUrlData } = supabase.storage
+        .from('product-images')
+        .getPublicUrl(`products/${file.name}`);
+
+      const imageUrl = publicUrlData?.publicUrl || '';
+      setFormData({ ...formData, imageUrl });
+      setImagePreview(imageUrl);
       toast.success('Image uploaded successfully');
     } catch (error: any) {
       console.error('Upload error:', error);
@@ -107,43 +116,83 @@ export function AdminDashboard({ accessToken, onLogout }: AdminDashboardProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const url = editingProduct
-      ? `https://${projectId}.supabase.co/functions/v1/make-server-0810158d/products/${editingProduct.id}`
-      : `https://${projectId}.supabase.co/functions/v1/make-server-0810158d/products`;
+    const productName = formData.name?.trim();
+    const productPrice = parseFloat(formData.price);
+    const productDescription = formData.description;
 
-    const method = editingProduct ? 'PUT' : 'POST';
+    if (!productName || isNaN(productPrice)) {
+      toast.error('Name and valid price are required');
+      return;
+    }
 
     try {
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          name: formData.name,
-          description: formData.description,
-          price: parseFloat(formData.price),
-          imageUrl: formData.imageUrl,
-        }),
-      });
+      if (editingProduct) {
+        const { data, error } = await supabase
+          .from('products')
+          .update({
+            name: productName,
+            price: productPrice,
+            description: productDescription,
+            image_url: formData.imageUrl,
+          })
+          .eq('id', editingProduct.id)
+          .select();
 
-      const data = await response.json();
+        if (error) {
+          console.error('Save error:', error);
+          toast.error(error.message || 'Failed to update product');
+          return;
+        }
 
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to save product');
+        const updated = data?.[0];
+        const normalized = {
+          id: updated.id,
+          name: updated.name,
+          description: updated.description,
+          price: updated.price,
+          imageUrl: updated.image_url ?? updated.imageUrl ?? '',
+        };
+
+        setProducts((prev) => prev.map((p) => (p.id === normalized.id ? normalized : p)));
+        toast.success('Product updated!');
+      } else {
+        const { data, error } = await supabase
+          .from('products')
+          .insert([
+            {
+              name: productName,
+              price: productPrice,
+              description: productDescription,
+              image_url: formData.imageUrl,
+            },
+          ])
+          .select();
+
+        if (error) {
+          console.error('Save error:', error.message || error);
+          toast.error(error.message || 'Failed to save product');
+          return;
+        }
+
+        const created = data?.[0];
+        const normalized = {
+          id: created.id,
+          name: created.name,
+          description: created.description,
+          price: created.price,
+          imageUrl: created.image_url ?? created.imageUrl ?? '',
+        };
+
+        setProducts((prev) => [normalized, ...prev]);
+        toast.success('Product created!');
       }
 
-      toast.success(
-        editingProduct ? 'Product updated!' : 'Product created!'
-      );
       setShowForm(false);
       setEditingProduct(null);
       setFormData({ name: '', description: '', price: '', imageUrl: '' });
-      fetchProducts();
-    } catch (error: any) {
-      console.error('Save error:', error);
-      toast.error(error.message || 'Failed to save product');
+    } catch (err: any) {
+      console.error('Save error:', err);
+      toast.error(err.message || 'Failed to save product');
     }
   };
 
@@ -162,22 +211,15 @@ export function AdminDashboard({ accessToken, onLogout }: AdminDashboardProps) {
     if (!confirm('Are you sure you want to delete this product?')) return;
 
     try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-0810158d/products/${productId}`,
-        {
-          method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error('Failed to delete product');
+      const { error } = await supabase.from('products').delete().eq('id', productId);
+      if (error) {
+        console.error('Delete error:', error);
+        toast.error(error.message || 'Failed to delete product');
+        return;
       }
 
+      setProducts((prev) => prev.filter((p) => p.id !== productId));
       toast.success('Product deleted');
-      fetchProducts();
     } catch (error: any) {
       console.error('Delete error:', error);
       toast.error(error.message || 'Failed to delete product');
@@ -293,9 +335,9 @@ export function AdminDashboard({ accessToken, onLogout }: AdminDashboardProps) {
                       className="hidden"
                     />
                   </label>
-                  {formData.imageUrl && (
+                  {(imagePreview || formData.imageUrl) && (
                     <img
-                      src={formData.imageUrl}
+                      src={imagePreview || (formData.imageUrl.startsWith('http') ? formData.imageUrl : '')}
                       alt="Preview"
                       className="w-16 h-16 object-cover rounded"
                     />
@@ -334,79 +376,17 @@ export function AdminDashboard({ accessToken, onLogout }: AdminDashboardProps) {
               No products yet. Add your first product!
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Image
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Name
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Description
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Price
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {products.map((product) => (
-                    <tr key={product.id}>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {product.imageUrl ? (
-                          <img
-                            src={product.imageUrl}
-                            alt={product.name}
-                            className="w-12 h-12 object-cover rounded"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 bg-gray-100 rounded flex items-center justify-center text-xs text-gray-400">
-                            No Image
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-sm font-medium text-gray-900">
-                          {product.name}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-sm text-gray-500 max-w-xs truncate">
-                          {product.description || '-'}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-semibold text-gray-900">
-                          ZMW {product.price.toFixed(2)}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex space-x-2">
-                          <button
-                            onClick={() => handleEdit(product)}
-                            className="p-2 text-blue-600 hover:bg-blue-50 rounded transition-colors"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(product.id)}
-                            className="p-2 text-red-600 hover:bg-red-50 rounded transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ProductGrid products={products} onEdit={handleEdit} onDelete={handleDelete} />
+          )}
+          {editingProduct && (
+            <EditProductModal
+              product={editingProduct}
+              onClose={() => setEditingProduct(null)}
+              onSave={(updated) => {
+                setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+                setEditingProduct(null);
+              }}
+            />
           )}
         </div>
       </div>
