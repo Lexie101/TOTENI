@@ -162,7 +162,7 @@ export function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
               ? 'Processing...'
               : isLogin
               ? 'Login'
-              : 'Create Account'}
+              // : 'Create Account'}
           </button>
         </form>
 
@@ -174,9 +174,9 @@ export function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
             }}
             className="text-sm text-gray-600 hover:text-black"
           >
-            {isLogin
+            /* {isLogin
               ? "Don't have an account? Sign up"
-              : 'Already have an account? Login'}
+              : 'Already have an account? Login'} */
           </button>
         </div>
       </div>
